@@ -134,6 +134,8 @@
 <script>
 const BOLT = '<svg class="bolt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>';
 const S = {};
+// Экранирование: данные приходят от станции (внешний источник) и вставляются в DOM — защита от XSS
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const grid = document.getElementById('grid');
 const empty = document.getElementById('empty');
 
@@ -151,11 +153,11 @@ function render(st){
     : `<span class="kw mono dim">—</span>`;
   card.innerHTML = `
     <div class="top">
-      <div><div class="cid mono">${st.id}</div><div class="model">${st.vendor||'—'} · ${st.model||'—'}</div></div>
+      <div><div class="cid mono">${esc(st.id)}</div><div class="model">${esc(st.vendor||'—')} · ${esc(st.model||'—')}</div></div>
       <span class="chip" data-s="${s}">${statusRu(s)}</span>
     </div>
     <div class="meter">${kw}</div>
-    <div class="foot mono"><span>коннектор ${st.connector_id||1}</span><span>${ago(st.last_heartbeat)}</span></div>`;
+    <div class="foot mono"><span>коннектор ${esc(st.connector_id||1)}</span><span>${ago(st.last_heartbeat)}</span></div>`;
 }
 
 function recount(){
