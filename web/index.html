@@ -46,18 +46,19 @@
     background:linear-gradient(180deg,#eaf4ff,#8fd0ff); -webkit-background-clip:text;
     background-clip:text; -webkit-text-fill-color:transparent; }
   .power-unit{ font-size:20px; color:var(--muted); font-weight:500; }
-  .flow{ height:3px; margin-top:12px; border-radius:2px; overflow:hidden; background:var(--line); width:100%; }
-  .flow-fill{ height:100%; width:100%;
-    background:linear-gradient(90deg,transparent, var(--blue) 40%, #7ecbff 60%, transparent);
-    background-size:200% 100%; animation:flow 2.2s linear infinite; }
-  @keyframes flow{ from{background-position:200% 0;} to{background-position:0 0;} }
+  /* живой график суммарной мощности сети */
+  .spark-wrap{ margin-top:12px; position:relative; width:min(420px,60vw); height:52px; }
+  .spark{ display:block; width:100%; height:100%; }
+  .spark-base{ position:absolute; left:0; right:0; bottom:0; height:1px; background:var(--line); }
 
   .stats{ margin-left:auto; display:flex; gap:12px; flex-wrap:wrap; }
   .stat{ background:var(--panel); border:1px solid var(--line); border-radius:14px;
     padding:12px 18px; min-width:104px; }
   .stat .n{ font-size:26px; font-weight:600; line-height:1; transition:color .3s; }
+  .stat .n small{ font-size:12px; color:var(--muted); font-weight:500; margin-left:2px; }
   .stat .l{ font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); margin-top:6px; }
   .stat.charging .n{color:var(--blue);} .stat.available .n{color:var(--green);} .stat.offline .n{color:var(--slate);}
+  .stat.peak .n{color:var(--amber);} .stat.energy .n{color:#7ecbff;}
 
   main{ padding:26px 30px 60px; }
   .grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(272px,1fr)); gap:16px; }
@@ -70,6 +71,11 @@
   }
   .card:hover{ transform:translateY(-2px); border-color:#31405c; box-shadow:0 14px 40px rgba(0,0,0,.4); }
   @keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98);}to{opacity:1;transform:none;}}
+  /* вспышка при смене статуса станции */
+  .card.flash{ animation:flash .9s ease; }
+  @keyframes flash{ 0%{box-shadow:0 0 0 0 rgba(63,169,245,0);}
+    28%{box-shadow:0 0 0 2px rgba(63,169,245,.55), 0 0 34px rgba(63,169,245,.28);}
+    100%{box-shadow:0 0 0 0 rgba(63,169,245,0);} }
   .card::before{ content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--slate); transition:background .3s; }
   .card[data-s="Charging"]::before{ background:var(--blue); }
   .card[data-s="Available"]::before{ background:var(--green); }
@@ -116,9 +122,11 @@
         <span class="power-value mono" id="power">0.0</span>
         <span class="power-unit">кВт · суммарно в сети</span>
       </div>
-      <div class="flow"><div class="flow-fill" id="flow" style="visibility:hidden"></div></div>
+      <div class="spark-wrap"><canvas class="spark" id="spark"></canvas><div class="spark-base"></div></div>
     </div>
     <div class="stats">
+      <div class="stat peak"><div class="n mono"><span id="c-peak">0.0</span><small>кВт</small></div><div class="l">пик мощности</div></div>
+      <div class="stat energy"><div class="n mono"><span id="c-energy">0.00</span><small>кВт·ч</small></div><div class="l">за сессию</div></div>
       <div class="stat"><div class="n mono" id="c-total">0</div><div class="l">станций</div></div>
       <div class="stat charging"><div class="n mono" id="c-charging">0</div><div class="l">заряжается</div></div>
       <div class="stat available"><div class="n mono" id="c-available">0</div><div class="l">свободно</div></div>
@@ -143,11 +151,17 @@ const statusRu = (s)=>({Charging:'Заряжается',Available:'Свобод�
 function ago(iso){ if(!iso) return ''; const s=Math.max(0,(Date.now()-new Date(iso).getTime())/1000);
   return s<60 ? Math.floor(s)+' с назад' : Math.floor(s/60)+' мин назад'; }
 
+const REDUCE = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
 function render(st){
   const s = st.status||'Connected';
   let card = document.getElementById('card-'+st.id);
-  if(!card){ card=document.createElement('div'); card.className='card'; card.id='card-'+st.id; grid.appendChild(card); }
+  const isNew = !card;
+  if(isNew){ card=document.createElement('div'); card.className='card'; card.id='card-'+st.id; grid.appendChild(card); }
+  const prev = card.dataset.s;
   card.dataset.s = s;
+  // вспышка при смене статуса (не при первом появлении и не при обычном обновлении «ago»)
+  if(!isNew && prev && prev!==s && !REDUCE){ card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); }
   const kw = (s==='Charging' && st.meter)
     ? `${BOLT}<span class="kw mono">${(st.meter/1000).toFixed(1)}<small>кВт</small></span>`
     : `<span class="kw mono dim">—</span>`;
@@ -160,20 +174,71 @@ function render(st){
     <div class="foot mono"><span>коннектор ${esc(st.connector_id||1)}</span><span>${ago(st.last_heartbeat)}</span></div>`;
 }
 
+// ── целевые значения приборов; на экране они плавно догоняют цель ──
+const target={power:0,total:0,charging:0,available:0,offline:0,peak:0};
+const disp={power:0,total:0,charging:0,available:0,offline:0,peak:0};
+let energy=0;                 // накопленная энергия за сессию, кВт·ч
+const HISTMAX=140, hist=[];   // история суммарной мощности для графика
+
 function recount(){
   const all=Object.values(S), online=all.filter(x=>x.online);
   const charging=online.filter(x=>x.status==='Charging');
-  document.getElementById('c-total').textContent=all.length;
-  document.getElementById('c-charging').textContent=charging.length;
-  document.getElementById('c-available').textContent=online.filter(x=>x.status==='Available').length;
-  document.getElementById('c-offline').textContent=all.filter(x=>!x.online).length;
-  // Сигнатура: суммарная живая мощность сети
+  target.total=all.length;
+  target.charging=charging.length;
+  target.available=online.filter(x=>x.status==='Available').length;
+  target.offline=all.filter(x=>!x.online).length;
   const totalW = charging.reduce((a,x)=>a+(parseFloat(x.meter)||0),0);
-  document.getElementById('power').textContent=(totalW/1000).toFixed(1);
-  document.getElementById('flow').style.visibility = totalW>0 ? 'visible':'hidden';
+  target.power = totalW/1000;                       // суммарная мощность, кВт
+  if(target.power>target.peak) target.peak=target.power;
   empty.style.display = all.length ? 'none':'block';
 }
 function apply(st){ S[st.id]=st; render(st); recount(); }
+
+// ── график суммарной мощности (canvas, без библиотек) ──
+const cv=document.getElementById('spark'), ctx=cv.getContext('2d');
+let SW=0, SH=0, DPR=1;
+function sizeSpark(){ DPR=Math.min(2,window.devicePixelRatio||1); const r=cv.getBoundingClientRect();
+  SW=r.width; SH=r.height; cv.width=SW*DPR; cv.height=SH*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); }
+function drawSpark(){
+  if(!SW) sizeSpark(); if(!SW) return;
+  ctx.clearRect(0,0,SW,SH);
+  const n=hist.length; if(n<2) return;
+  const max=Math.max(1,...hist);
+  const x=i=> i/(HISTMAX-1)*SW, y=v=> SH-3-(v/max)*(SH-8), off=HISTMAX-n;
+  ctx.beginPath(); ctx.moveTo(x(off),y(hist[0]));
+  for(let i=1;i<n;i++) ctx.lineTo(x(off+i),y(hist[i]));
+  ctx.lineTo(x(off+n-1),SH); ctx.lineTo(x(off),SH); ctx.closePath();
+  const g=ctx.createLinearGradient(0,0,0,SH); g.addColorStop(0,'rgba(63,169,245,.38)'); g.addColorStop(1,'rgba(63,169,245,0)');
+  ctx.fillStyle=g; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x(off),y(hist[0]));
+  for(let i=1;i<n;i++) ctx.lineTo(x(off+i),y(hist[i]));
+  ctx.strokeStyle='#7ecbff'; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
+  const hx=x(off+n-1), hy=y(hist[n-1]);
+  ctx.beginPath(); ctx.arc(hx,hy,3,0,Math.PI*2);
+  ctx.fillStyle='#bfe6ff'; ctx.shadowColor='#3fa9f5'; ctx.shadowBlur=10; ctx.fill(); ctx.shadowBlur=0;
+}
+window.addEventListener('resize',()=>{ sizeSpark(); drawSpark(); });
+
+// ── единый цикл: стрелки догоняют цель, копится энергия, обновляется график ──
+let lastT=performance.now(), lastSample=0;
+const $=(id)=>document.getElementById(id);
+function tick(now){
+  const dt=Math.min(200, now-lastT); lastT=now;
+  const k = REDUCE?1:Math.min(1, dt/90);
+  for(const key in disp){ disp[key]+=(target[key]-disp[key])*k;
+    if(Math.abs(target[key]-disp[key])<0.02) disp[key]=target[key]; }
+  energy += target.power * dt/3600000;              // ∫ мощности по времени → кВт·ч
+  $('power').textContent   = disp.power.toFixed(1);
+  $('c-total').textContent = Math.round(disp.total);
+  $('c-charging').textContent = Math.round(disp.charging);
+  $('c-available').textContent = Math.round(disp.available);
+  $('c-offline').textContent = Math.round(disp.offline);
+  $('c-peak').textContent  = disp.peak.toFixed(1);
+  $('c-energy').textContent = energy.toFixed(2);
+  if(now-lastSample>250){ lastSample=now; hist.push(target.power); if(hist.length>HISTMAX) hist.shift(); drawSpark(); }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
 
 function connect(){
   const proto = location.protocol==='https:'?'wss':'ws';
