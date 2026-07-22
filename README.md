@@ -1,5 +1,7 @@
 # OCPP Monitor
 
+[![tests](https://github.com/escapist001/ocpp-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/escapist001/ocpp-monitor/actions/workflows/ci.yml)
+
 Мониторинг зарядных станций для электромобилей в реальном времени. Станции подключаются по протоколу **OCPP 1.6**, а веб-дашборд показывает их статус, мощность и «пульс» вживую.
 
 ![Дашборд](docs/dashboard.png)
@@ -84,6 +86,17 @@ python simulator/simulate.py 6
 
 Дашборд открывается на **http://localhost:8000**.
 
+## Тесты
+
+Логику покрывают юнит-тесты: обработчики каждого OCPP-сообщения (правильный ответ станции + правильное обновление состояния) и реестр станций (хранение и рассылка событий подписчикам, включая устойчивость к битым показаниям счётчика).
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Тесты прогоняются на каждый push через GitHub Actions (см. бейдж выше).
+
 ## Структура
 
 ```
@@ -97,9 +110,15 @@ ocpp-monitor/
 │   └── simulate.py     # эмулятор зарядных станций (OCPP-клиенты)
 ├── web/
 │   └── index.html      # дашборд на WebSocket
+├── tests/
+│   ├── test_csms.py    # обработчики OCPP-сообщений
+│   └── test_registry.py # реестр и рассылка событий
+├── .github/workflows/
+│   └── ci.yml          # прогон тестов на каждый push
 ├── docs/
 │   └── dashboard.png
-└── requirements.txt
+├── requirements.txt
+└── requirements-dev.txt
 ```
 
 ## Упрощения демо
