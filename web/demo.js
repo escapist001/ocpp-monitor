@@ -9,6 +9,7 @@ const STATUS_CYCLE = [
 
 export function startDemo(applySnapshot) {
   let tick = 0;
+  let timer;
   const update = () => {
     const lastHeartbeat = new Date().toISOString();
     const stations = Array.from({ length: 6 }, (_, index) => {
@@ -29,6 +30,18 @@ export function startDemo(applySnapshot) {
     tick += 1;
   };
 
-  update();
-  setInterval(update, 2400);
+  function resume() {
+    if (timer !== undefined) return;
+    update();
+    timer = setInterval(update, 2400);
+  }
+
+  resume();
+  return {
+    pause() {
+      clearInterval(timer);
+      timer = undefined;
+    },
+    resume,
+  };
 }

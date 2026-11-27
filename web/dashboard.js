@@ -23,6 +23,7 @@ const empty = element('empty');
 const template = element('station-card');
 const cards = new Map();
 const stations = new Map();
+const filters = element('station-filters');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const numbers = new Map([
   ['total', element('c-total')],
@@ -38,6 +39,8 @@ const displayed = { ...totals };
 let lastFrame = performance.now();
 let lastSample = 0;
 const history = [];
+let selectedStatus = 'all';
+let demoPaused = false;
 
 function timeSinceHeartbeat(iso) {
   const last = Date.parse(iso);
@@ -81,7 +84,23 @@ function renderStation(station) {
 function updateTotals() {
   const current = summarize([...stations.values()]);
   totals = { ...totals, ...current, peak: Math.max(totals.peak, current.power) };
-  empty.hidden = stations.size > 0;
+  applyFilter();
+}
+
+function applyFilter() {
+  let visible = 0;
+  for (const [id, station] of stations) {
+    const status = station.online ? station.status : 'Offline';
+    const matches = selectedStatus === 'all' || selectedStatus === status;
+    cards.get(id).hidden = !matches;
+    if (matches) visible += 1;
+  }
+  empty.hidden = visible > 0;
+  if (visible === 0) {
+    empty.textContent = stations.size === 0
+      ? 'Ждём подключения станций. Запусти симулятор, чтобы увидеть телеметрию.'
+      : 'Станций с этим статусом пока нет.';
+  }
 }
 
 function applyStation(station) {
@@ -132,7 +151,7 @@ function drawHistory() {
     if (index === 0) context.moveTo(x, y);
     else context.lineTo(x, y);
   });
-  context.strokeStyle = '#7ecbff';
+  context.strokeStyle = '#88e2d2';
   context.lineWidth = 2;
   context.lineJoin = 'round';
   context.stroke();
@@ -149,7 +168,7 @@ function drawMetrics(now) {
     const formatted = displayed[key].toFixed(digits);
     if (output.textContent !== formatted) output.textContent = formatted;
   }
-  if (now - lastSample >= SAMPLE_INTERVAL_MS) {
+  if (!demoPaused && now - lastSample >= SAMPLE_INTERVAL_MS) {
     lastSample = now;
     history.push(totals.power);
     if (history.length > HISTORY_SIZE) history.shift();
@@ -183,11 +202,32 @@ function connectTelemetry() {
 if (new URLSearchParams(location.search).has('demo') || location.hostname.endsWith('.github.io')) {
   element('demo-note').hidden = false;
   setConnection('Демо', false);
-  startDemo(applySnapshot);
+  const demo = startDemo(applySnapshot);
+  const toggle = element('demo-toggle');
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    demoPaused = !demoPaused;
+    if (demoPaused) demo.pause();
+    else demo.resume();
+    toggle.textContent = demoPaused ? 'Продолжить' : 'Пауза';
+    setConnection(demoPaused ? 'Демо на паузе' : 'Демо', false);
+  });
 } else {
   connectTelemetry();
 }
 
+filters.addEventListener('click', (event) => {
+  const control = event.target.closest('button[data-filter]');
+  if (!control) return;
+  selectedStatus = control.dataset.filter;
+  for (const button of filters.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', button === control ? 'true' : 'false');
+  }
+  applyFilter();
+});
+
 window.addEventListener('resize', drawHistory);
-setInterval(() => stations.forEach(renderStation), 15000);
+setInterval(() => {
+  if (!demoPaused) stations.forEach(renderStation);
+}, 15000);
 requestAnimationFrame(drawMetrics);

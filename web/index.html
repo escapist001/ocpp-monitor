@@ -1,52 +1,83 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>OCPP Monitor · сеть зарядных станций</title>
-<link rel="stylesheet" href="./dashboard.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Дашборд зарядных станций по OCPP 1.6 с интерактивным демо.">
+  <title>OCPP Monitor · сеть зарядных станций</title>
+  <link rel="stylesheet" href="./dashboard.css">
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <div class="eyebrow"><span class="live-dot" id="dot"></span><span id="conn" role="status">подключение…</span> · OCPP 1.6</div>
-      <div class="power-hero">
-        <span class="power-value mono" id="power">0.0</span>
-        <span class="power-unit">кВт · суммарно в сети</span>
-      </div>
-      <div class="spark-wrap"><canvas class="spark" id="spark" aria-hidden="true"></canvas><div class="spark-base"></div></div>
-    </div>
-    <div class="stats">
-      <div class="stat peak"><div class="n mono"><span id="c-peak">0.0</span><small>кВт</small></div><div class="l">пик мощности</div></div>
-      <div class="stat"><div class="n mono" id="c-total">0</div><div class="l">станций</div></div>
-      <div class="stat charging"><div class="n mono" id="c-charging">0</div><div class="l">заряжается</div></div>
-      <div class="stat available"><div class="n mono" id="c-available">0</div><div class="l">свободно</div></div>
-      <div class="stat offline"><div class="n mono" id="c-offline">0</div><div class="l">офлайн</div></div>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <span class="wordmark">OCPP Monitor</span>
+      <a class="source-link" href="https://github.com/escapist001/ocpp-monitor">Исходный код <span aria-hidden="true">↗</span></a>
     </div>
   </header>
 
-  <main>
-    <p class="demo-note" id="demo-note" hidden>Синтетические данные. Для подключения станции запусти проект локально. <a href="https://github.com/escapist001/ocpp-monitor#локальный-запуск">Инструкция</a></p>
-    <div class="grid" id="grid"></div>
-    <div class="empty" id="empty">Ждём подключения станций… запусти симулятор.</div>
+  <main class="shell">
+    <section aria-labelledby="overview-title">
+      <div class="page-heading">
+        <h1 id="overview-title">Сеть зарядных станций</h1>
+        <div class="connection">
+          <span class="live-dot" id="dot" aria-hidden="true"></span>
+          <span id="conn" role="status">Подключение…</span>
+        </div>
+      </div>
+
+      <div class="overview">
+        <section class="power-panel" aria-labelledby="power-title">
+          <div class="power-caption">
+            <h2 id="power-title">Мощность сети</h2>
+            <span class="peak">Пик <strong class="number" id="c-peak">0.0</strong> кВт</span>
+          </div>
+          <p class="power-readout"><strong class="number" id="power">0.0</strong><span>кВт</span></p>
+          <canvas class="spark" id="spark" aria-hidden="true"></canvas>
+          <p class="chart-label">Последние 35 секунд</p>
+        </section>
+
+        <dl class="stats" aria-label="Станции по состоянию">
+          <div><dt>Всего станций</dt><dd class="number" id="c-total">0</dd></div>
+          <div><dt><span class="state-dot charging" aria-hidden="true"></span>Заряжаются</dt><dd class="number" id="c-charging">0</dd></div>
+          <div><dt><span class="state-dot available" aria-hidden="true"></span>Свободны</dt><dd class="number" id="c-available">0</dd></div>
+          <div><dt><span class="state-dot offline" aria-hidden="true"></span>Офлайн</dt><dd class="number" id="c-offline">0</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="stations" aria-labelledby="stations-title">
+      <div class="section-heading">
+        <h2 id="stations-title">Станции</h2>
+        <p class="demo-note" id="demo-note" hidden>Синтетические данные <span aria-hidden="true">·</span> <a href="https://github.com/escapist001/ocpp-monitor#локальный-запуск">Запустить локально</a></p>
+      </div>
+      <div class="controls">
+        <div class="filters" id="station-filters" role="group" aria-label="Состояние станций">
+          <button type="button" data-filter="all" aria-pressed="true" aria-controls="grid">Все</button>
+          <button type="button" data-filter="Charging" aria-pressed="false" aria-controls="grid">Заряжаются</button>
+          <button type="button" data-filter="Available" aria-pressed="false" aria-controls="grid">Свободны</button>
+          <button type="button" data-filter="Offline" aria-pressed="false" aria-controls="grid">Офлайн</button>
+        </div>
+        <button class="demo-toggle" type="button" id="demo-toggle" aria-controls="grid" hidden>Пауза</button>
+      </div>
+      <div class="grid" id="grid"></div>
+      <p class="empty" id="empty">Ждём подключения станций. Запусти симулятор, чтобы увидеть телеметрию.</p>
+    </section>
   </main>
 
-<template id="station-card">
-  <article class="card">
-    <div class="top">
-      <div><div class="cid mono"></div><div class="model"></div></div>
-      <span class="chip"></span>
-    </div>
-    <div class="meter">
-      <span class="meter-reading">
-        <svg class="bolt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>
-        <span class="kw mono"><span class="meter-value"></span><small>кВт</small></span>
-      </span>
-      <span class="meter-empty kw mono dim">—</span>
-    </div>
-    <div class="foot mono"><span class="connector"></span><span class="heartbeat"></span></div>
-  </article>
-</template>
-<script type="module" src="./dashboard.js"></script>
+  <template id="station-card">
+    <article class="card">
+      <div class="station-heading">
+        <div><h3 class="cid"></h3><p class="model"></p></div>
+        <span class="chip"></span>
+      </div>
+      <p class="meter">
+        <span class="meter-reading"><strong class="number meter-value"></strong> кВт</span>
+        <span class="meter-empty">Нет замера мощности</span>
+      </p>
+      <div class="foot"><span class="connector"></span><span class="heartbeat"></span></div>
+    </article>
+  </template>
+
+  <script type="module" src="./dashboard.js"></script>
 </body>
 </html>
