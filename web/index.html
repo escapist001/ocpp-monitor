@@ -4,129 +4,20 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>OCPP Monitor · сеть зарядных станций</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  :root{
-    --bg:#0a0e15; --panel:#121826; --panel-2:#172032; --line:#232d40;
-    --text:#e6ecf7; --muted:#7b879c; --dim:#5a667c;
-    --green:#35d08a; --blue:#3fa9f5; --amber:#f5b33f; --red:#f5655b; --slate:#5a667c;
-  }
-  *{box-sizing:border-box;}
-  body{
-    margin:0; background:var(--bg); color:var(--text);
-    font-family:"Fira Sans",-apple-system,sans-serif; -webkit-font-smoothing:antialiased;
-    /* тонкая координатная сетка — «энергосеть» как подложка */
-    background-image:linear-gradient(var(--line) 1px,transparent 1px),
-                     linear-gradient(90deg,var(--line) 1px,transparent 1px);
-    background-size:44px 44px; background-position:center; background-attachment:fixed;
-  }
-  body::before{ /* затемняем сетку виньеткой, чтобы не рябило */
-    content:""; position:fixed; inset:0; pointer-events:none;
-    background:radial-gradient(120% 80% at 50% 0%, rgba(10,14,21,.55), var(--bg) 70%);
-  }
-  .mono{ font-family:"Fira Code",monospace; font-variant-numeric:tabular-nums; }
-
-  header{
-    position:relative; padding:30px 30px 24px; border-bottom:1px solid var(--line);
-    display:flex; align-items:flex-end; gap:34px; flex-wrap:wrap;
-    background:linear-gradient(180deg,#0d1220, rgba(10,14,21,0));
-  }
-  .brand{ display:flex; flex-direction:column; gap:10px; }
-  .eyebrow{ font-size:11px; letter-spacing:3px; text-transform:uppercase; color:var(--muted);
-    display:flex; align-items:center; gap:9px; }
-  .live-dot{ width:8px;height:8px;border-radius:50%; background:var(--slate); }
-  .live-dot.on{ background:var(--green); box-shadow:0 0 0 0 rgba(53,208,138,.6); animation:ping 2s infinite; }
-  @keyframes ping{0%{box-shadow:0 0 0 0 rgba(53,208,138,.5)}70%{box-shadow:0 0 0 8px rgba(53,208,138,0)}100%{box-shadow:0 0 0 0 rgba(53,208,138,0)}}
-
-  /* Сигнатура: суммарная живая мощность сети */
-  .power-hero{ display:flex; align-items:baseline; gap:12px; }
-  .power-value{ font-size:64px; font-weight:600; line-height:.9; letter-spacing:-1px;
-    background:linear-gradient(180deg,#eaf4ff,#8fd0ff); -webkit-background-clip:text;
-    background-clip:text; -webkit-text-fill-color:transparent; }
-  .power-unit{ font-size:20px; color:var(--muted); font-weight:500; }
-  /* живой график суммарной мощности сети */
-  .spark-wrap{ margin-top:12px; position:relative; width:min(420px,60vw); height:52px; }
-  .spark{ display:block; width:100%; height:100%; }
-  .spark-base{ position:absolute; left:0; right:0; bottom:0; height:1px; background:var(--line); }
-
-  .stats{ margin-left:auto; display:flex; gap:12px; flex-wrap:wrap; }
-  .stat{ background:var(--panel); border:1px solid var(--line); border-radius:14px;
-    padding:12px 18px; min-width:104px; }
-  .stat .n{ font-size:26px; font-weight:600; line-height:1; transition:color .3s; }
-  .stat .n small{ font-size:12px; color:var(--muted); font-weight:500; margin-left:2px; }
-  .stat .l{ font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); margin-top:6px; }
-  .stat.charging .n{color:var(--blue);} .stat.available .n{color:var(--green);} .stat.offline .n{color:var(--slate);}
-  .stat.peak .n{color:var(--amber);} .stat.energy .n{color:#7ecbff;}
-
-  main{ padding:26px 30px 60px; }
-  .grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(272px,1fr)); gap:16px; }
-
-  .card{
-    position:relative; background:var(--panel); border:1px solid var(--line);
-    border-radius:16px; padding:18px 18px 16px; overflow:hidden;
-    animation:pop .35s cubic-bezier(.2,.8,.2,1);
-    transition:border-color .25s, transform .18s, box-shadow .25s;
-  }
-  .card:hover{ transform:translateY(-2px); border-color:#31405c; box-shadow:0 14px 40px rgba(0,0,0,.4); }
-  @keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98);}to{opacity:1;transform:none;}}
-  /* вспышка при смене статуса станции */
-  .card.flash{ animation:flash .9s ease; }
-  @keyframes flash{ 0%{box-shadow:0 0 0 0 rgba(63,169,245,0);}
-    28%{box-shadow:0 0 0 2px rgba(63,169,245,.55), 0 0 34px rgba(63,169,245,.28);}
-    100%{box-shadow:0 0 0 0 rgba(63,169,245,0);} }
-  .card::before{ content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--slate); transition:background .3s; }
-  .card[data-s="Charging"]::before{ background:var(--blue); }
-  .card[data-s="Available"]::before{ background:var(--green); }
-  .card[data-s="Faulted"]::before{ background:var(--red); }
-  .card[data-s="Offline"]{ opacity:.5; }
-
-  /* «Ток» бежит по заряжающейся станции */
-  .card[data-s="Charging"]::after{ content:""; position:absolute; left:0; top:0; bottom:0; width:3px;
-    background:repeating-linear-gradient(180deg,transparent 0 6px,#bfe6ff 6px 12px);
-    animation:current 1s linear infinite; }
-  @keyframes current{ from{background-position:0 0;} to{background-position:0 12px;} }
-
-  .top{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
-  .cid{ font-size:16px; font-weight:600; } .cid.mono{ letter-spacing:.5px; }
-  .model{ font-size:12px; color:var(--muted); margin-top:3px; }
-  .chip{ font-size:11px; font-weight:600; letter-spacing:.4px; padding:5px 11px; border-radius:20px;
-    border:1px solid transparent; white-space:nowrap; transition:all .3s; }
-  .chip[data-s="Charging"]{ color:var(--blue); background:rgba(63,169,245,.12); border-color:rgba(63,169,245,.32);}
-  .chip[data-s="Available"]{ color:var(--green); background:rgba(53,208,138,.12); border-color:rgba(53,208,138,.32);}
-  .chip[data-s="Faulted"]{ color:var(--red); background:rgba(245,101,91,.12); border-color:rgba(245,101,91,.32);}
-  .chip[data-s="Offline"],.chip[data-s="Connected"]{ color:var(--muted); background:rgba(122,135,156,.12); border-color:rgba(122,135,156,.3);}
-
-  .meter{ margin-top:18px; height:40px; display:flex; align-items:center; gap:10px; }
-  .bolt{ width:16px; height:22px; color:var(--blue); }
-  .card[data-s="Charging"] .bolt{ animation:boltpulse 1.1s ease-in-out infinite; }
-  @keyframes boltpulse{0%,100%{opacity:.4;}50%{opacity:1;}}
-  .kw{ font-size:26px; font-weight:600; } .kw small{ font-size:13px; color:var(--muted); font-weight:500; margin-left:2px; }
-  .kw.dim{ color:var(--dim); }
-
-  .foot{ margin-top:14px; padding-top:12px; border-top:1px solid var(--line);
-    display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
-
-  .empty{ color:var(--muted); text-align:center; padding:80px 0; font-size:15px; }
-
-  @media (max-width:640px){ header{gap:22px;} .power-value{font-size:48px;} .stats{margin-left:0; width:100%;} }
-  @media (prefers-reduced-motion:reduce){ *{animation:none!important; transition:none!important;} }
-</style>
+<link rel="stylesheet" href="./dashboard.css">
 </head>
 <body>
   <header>
     <div class="brand">
-      <div class="eyebrow"><span class="live-dot" id="dot"></span><span id="conn">подключение…</span> · OCPP 1.6</div>
+      <div class="eyebrow"><span class="live-dot" id="dot"></span><span id="conn" role="status">подключение…</span> · OCPP 1.6</div>
       <div class="power-hero">
         <span class="power-value mono" id="power">0.0</span>
         <span class="power-unit">кВт · суммарно в сети</span>
       </div>
-      <div class="spark-wrap"><canvas class="spark" id="spark"></canvas><div class="spark-base"></div></div>
+      <div class="spark-wrap"><canvas class="spark" id="spark" aria-hidden="true"></canvas><div class="spark-base"></div></div>
     </div>
     <div class="stats">
       <div class="stat peak"><div class="n mono"><span id="c-peak">0.0</span><small>кВт</small></div><div class="l">пик мощности</div></div>
-      <div class="stat energy"><div class="n mono"><span id="c-energy">0.00</span><small>кВт·ч</small></div><div class="l">за сессию</div></div>
       <div class="stat"><div class="n mono" id="c-total">0</div><div class="l">станций</div></div>
       <div class="stat charging"><div class="n mono" id="c-charging">0</div><div class="l">заряжается</div></div>
       <div class="stat available"><div class="n mono" id="c-available">0</div><div class="l">свободно</div></div>
@@ -135,123 +26,27 @@
   </header>
 
   <main>
+    <p class="demo-note" id="demo-note" hidden>Синтетические данные. Для подключения станции запусти проект локально. <a href="https://github.com/escapist001/ocpp-monitor#локальный-запуск">Инструкция</a></p>
     <div class="grid" id="grid"></div>
     <div class="empty" id="empty">Ждём подключения станций… запусти симулятор.</div>
   </main>
 
-<script>
-const BOLT = '<svg class="bolt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>';
-const S = {};
-// Экранирование: данные приходят от станции (внешний источник) и вставляются в DOM — защита от XSS
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const grid = document.getElementById('grid');
-const empty = document.getElementById('empty');
-
-const statusRu = (s)=>({Charging:'Заряжается',Available:'Свободна',Faulted:'Неисправна',Offline:'Офлайн',Connected:'Подключена'}[s]||s||'—');
-function ago(iso){ if(!iso) return ''; const s=Math.max(0,(Date.now()-new Date(iso).getTime())/1000);
-  return s<60 ? Math.floor(s)+' с назад' : Math.floor(s/60)+' мин назад'; }
-
-const REDUCE = matchMedia('(prefers-reduced-motion:reduce)').matches;
-
-function render(st){
-  const s = st.status||'Connected';
-  let card = document.getElementById('card-'+st.id);
-  const isNew = !card;
-  if(isNew){ card=document.createElement('div'); card.className='card'; card.id='card-'+st.id; grid.appendChild(card); }
-  const prev = card.dataset.s;
-  card.dataset.s = s;
-  // вспышка при смене статуса (не при первом появлении и не при обычном обновлении «ago»)
-  if(!isNew && prev && prev!==s && !REDUCE){ card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); }
-  const kw = (s==='Charging' && st.meter)
-    ? `${BOLT}<span class="kw mono">${(st.meter/1000).toFixed(1)}<small>кВт</small></span>`
-    : `<span class="kw mono dim">—</span>`;
-  card.innerHTML = `
+<template id="station-card">
+  <article class="card">
     <div class="top">
-      <div><div class="cid mono">${esc(st.id)}</div><div class="model">${esc(st.vendor||'—')} · ${esc(st.model||'—')}</div></div>
-      <span class="chip" data-s="${s}">${statusRu(s)}</span>
+      <div><div class="cid mono"></div><div class="model"></div></div>
+      <span class="chip"></span>
     </div>
-    <div class="meter">${kw}</div>
-    <div class="foot mono"><span>коннектор ${esc(st.connector_id||1)}</span><span>${ago(st.last_heartbeat)}</span></div>`;
-}
-
-// ── целевые значения приборов; на экране они плавно догоняют цель ──
-const target={power:0,total:0,charging:0,available:0,offline:0,peak:0};
-const disp={power:0,total:0,charging:0,available:0,offline:0,peak:0};
-let energy=0;                 // накопленная энергия за сессию, кВт·ч
-const HISTMAX=140, hist=[];   // история суммарной мощности для графика
-
-function recount(){
-  const all=Object.values(S), online=all.filter(x=>x.online);
-  const charging=online.filter(x=>x.status==='Charging');
-  target.total=all.length;
-  target.charging=charging.length;
-  target.available=online.filter(x=>x.status==='Available').length;
-  target.offline=all.filter(x=>!x.online).length;
-  const totalW = charging.reduce((a,x)=>a+(parseFloat(x.meter)||0),0);
-  target.power = totalW/1000;                       // суммарная мощность, кВт
-  if(target.power>target.peak) target.peak=target.power;
-  empty.style.display = all.length ? 'none':'block';
-}
-function apply(st){ S[st.id]=st; render(st); recount(); }
-
-// ── график суммарной мощности (canvas, без библиотек) ──
-const cv=document.getElementById('spark'), ctx=cv.getContext('2d');
-let SW=0, SH=0, DPR=1;
-function sizeSpark(){ DPR=Math.min(2,window.devicePixelRatio||1); const r=cv.getBoundingClientRect();
-  SW=r.width; SH=r.height; cv.width=SW*DPR; cv.height=SH*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); }
-function drawSpark(){
-  if(!SW) sizeSpark(); if(!SW) return;
-  ctx.clearRect(0,0,SW,SH);
-  const n=hist.length; if(n<2) return;
-  const max=Math.max(1,...hist);
-  const x=i=> i/(HISTMAX-1)*SW, y=v=> SH-3-(v/max)*(SH-8), off=HISTMAX-n;
-  ctx.beginPath(); ctx.moveTo(x(off),y(hist[0]));
-  for(let i=1;i<n;i++) ctx.lineTo(x(off+i),y(hist[i]));
-  ctx.lineTo(x(off+n-1),SH); ctx.lineTo(x(off),SH); ctx.closePath();
-  const g=ctx.createLinearGradient(0,0,0,SH); g.addColorStop(0,'rgba(63,169,245,.38)'); g.addColorStop(1,'rgba(63,169,245,0)');
-  ctx.fillStyle=g; ctx.fill();
-  ctx.beginPath(); ctx.moveTo(x(off),y(hist[0]));
-  for(let i=1;i<n;i++) ctx.lineTo(x(off+i),y(hist[i]));
-  ctx.strokeStyle='#7ecbff'; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
-  const hx=x(off+n-1), hy=y(hist[n-1]);
-  ctx.beginPath(); ctx.arc(hx,hy,3,0,Math.PI*2);
-  ctx.fillStyle='#bfe6ff'; ctx.shadowColor='#3fa9f5'; ctx.shadowBlur=10; ctx.fill(); ctx.shadowBlur=0;
-}
-window.addEventListener('resize',()=>{ sizeSpark(); drawSpark(); });
-
-// ── единый цикл: стрелки догоняют цель, копится энергия, обновляется график ──
-let lastT=performance.now(), lastSample=0;
-const $=(id)=>document.getElementById(id);
-function tick(now){
-  const dt=Math.min(200, now-lastT); lastT=now;
-  const k = REDUCE?1:Math.min(1, dt/90);
-  for(const key in disp){ disp[key]+=(target[key]-disp[key])*k;
-    if(Math.abs(target[key]-disp[key])<0.02) disp[key]=target[key]; }
-  energy += target.power * dt/3600000;              // ∫ мощности по времени → кВт·ч
-  $('power').textContent   = disp.power.toFixed(1);
-  $('c-total').textContent = Math.round(disp.total);
-  $('c-charging').textContent = Math.round(disp.charging);
-  $('c-available').textContent = Math.round(disp.available);
-  $('c-offline').textContent = Math.round(disp.offline);
-  $('c-peak').textContent  = disp.peak.toFixed(1);
-  $('c-energy').textContent = energy.toFixed(2);
-  if(now-lastSample>250){ lastSample=now; hist.push(target.power); if(hist.length>HISTMAX) hist.shift(); drawSpark(); }
-  requestAnimationFrame(tick);
-}
-requestAnimationFrame(tick);
-
-function connect(){
-  const proto = location.protocol==='https:'?'wss':'ws';
-  const ws = new WebSocket(`${proto}://${location.host}/ws`);
-  const dot=document.getElementById('dot'), conn=document.getElementById('conn');
-  ws.onopen=()=>{ dot.classList.add('on'); conn.textContent='в реальном времени'; };
-  ws.onclose=()=>{ dot.classList.remove('on'); conn.textContent='переподключение…'; setTimeout(connect,1500); };
-  ws.onmessage=(e)=>{ const ev=JSON.parse(e.data);
-    if(ev.type==='snapshot'){ ev.data.stations.forEach(apply); }
-    else if(ev.type==='station'){ apply(ev.data); } };
-}
-connect();
-setInterval(()=>Object.values(S).forEach(render),15000);
-</script>
+    <div class="meter">
+      <span class="meter-reading">
+        <svg class="bolt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>
+        <span class="kw mono"><span class="meter-value"></span><small>кВт</small></span>
+      </span>
+      <span class="meter-empty kw mono dim">—</span>
+    </div>
+    <div class="foot mono"><span class="connector"></span><span class="heartbeat"></span></div>
+  </article>
+</template>
+<script type="module" src="./dashboard.js"></script>
 </body>
 </html>

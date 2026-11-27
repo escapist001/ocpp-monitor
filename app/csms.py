@@ -11,21 +11,39 @@ CSMS — Charging Station Management System (центральная систем
 
 import logging
 from datetime import datetime, timezone
+from itertools import count
 
-import websockets
 from ocpp.routing import on
 from ocpp.v16 import ChargePoint as BaseChargePoint
 from ocpp.v16 import call_result
 from ocpp.v16.enums import Action, AuthorizationStatus, RegistrationStatus
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
 
 from .registry import registry
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s")
-log = logging.getLogger("csms")
+log = logging.getLogger(__name__)
+transaction_ids = count(1)
+active_connections: dict[str, ServerConnection] = {}
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def latest_power(meter_values):
+    # Пакет может содержать показания энергии, напряжения и мощности одновременно.
+    for measurement in reversed(meter_values or []):
+        if not isinstance(measurement, dict):
+            continue
+        for sample in measurement.get("sampled_value") or []:
+            if not isinstance(sample, dict):
+                continue
+            unit = sample.get("unit")
+            kind = sample.get("measurand")
+            if kind in (None, "Power.Active.Import") and unit in ("W", "kW"):
+                return sample.get("value"), unit
+    return None, None
 
 
 class ChargePoint(BaseChargePoint):
@@ -62,14 +80,12 @@ class ChargePoint(BaseChargePoint):
 
     @on(Action.meter_values)
     async def on_meter_values(self, connector_id, meter_value, **kwargs):
-        # Показания счётчика во время зарядки — вытаскиваем последнее значение мощности.
-        value, unit = None, None
-        try:
-            sampled = meter_value[-1]["sampled_value"][0]
-            value, unit = sampled.get("value"), sampled.get("unit")
-        except (IndexError, KeyError, TypeError):
-            pass
-        await registry.upsert(self.id, meter=value, meter_unit=unit, online=True)
+        value, unit = latest_power(meter_value)
+        # Пакет энергосчётчика не меняет последнюю известную мощность.
+        if value is None:
+            await registry.upsert(self.id, online=True)
+        else:
+            await registry.upsert(self.id, meter=value, meter_unit=unit, online=True)
         return call_result.MeterValues()
 
     @on(Action.authorize)
@@ -80,9 +96,8 @@ class ChargePoint(BaseChargePoint):
     @on(Action.start_transaction)
     async def on_start_transaction(self, connector_id, id_tag, meter_start, timestamp, **kwargs):
         await registry.upsert(self.id, status="Charging", session_start=timestamp, online=True)
-        tx_id = int(datetime.now(timezone.utc).timestamp()) % 1_000_000
         return call_result.StartTransaction(
-            transaction_id=tx_id,
+            transaction_id=next(transaction_ids),
             id_tag_info={"status": AuthorizationStatus.accepted},
         )
 
@@ -92,12 +107,8 @@ class ChargePoint(BaseChargePoint):
         return call_result.StopTransaction()
 
 
-async def on_connect(websocket):
-    """Вызывается на каждое новое подключение станции.
-
-    В websockets 16 путь подключения лежит в websocket.request.path.
-    Из пути берём id станции: ws://host:9000/CP_1  ->  CP_1
-    """
+async def on_connect(websocket: ServerConnection):
+    """Привязать соединение к станции, чей идентификатор передан в пути."""
     path = websocket.request.path
     cp_id = path.strip("/") or "unknown"
 
@@ -105,20 +116,26 @@ async def on_connect(websocket):
     if websocket.subprotocol != "ocpp1.6":
         log.warning("%s подключилась без субпротокола ocpp1.6", cp_id)
 
-    cp = ChargePoint(cp_id, websocket)
-    await registry.upsert(cp_id, status="Connected", online=True)
-    log.info("Станция %s подключилась", cp_id)
+    previous = active_connections.get(cp_id)
+    active_connections[cp_id] = websocket
     try:
-        await cp.start()   # бесконечный цикл: слушаем сообщения станции
-    except websockets.ConnectionClosed:
+        if previous is not None:
+            # При переподключении старый канал завершается до запуска нового обработчика.
+            await previous.close(reason="Station reconnected")
+        if active_connections.get(cp_id) is not websocket:
+            return
+        await registry.upsert(cp_id, status="Connected", online=True)
+        log.info("Станция %s подключилась", cp_id)
+        await ChargePoint(cp_id, websocket).start()
+    except ConnectionClosed:
         pass
     finally:
-        await registry.upsert(cp_id, online=False, status="Offline")
-        log.info("Станция %s отключилась", cp_id)
+        if active_connections.get(cp_id) is websocket:
+            del active_connections[cp_id]
+            await registry.upsert(cp_id, online=False, status="Offline")
+            log.info("Станция %s отключилась", cp_id)
 
 
-async def start_ocpp_server(host: str = "0.0.0.0", port: int = 9000):
+async def start_ocpp_server(host: str = "127.0.0.1", port: int = 9000):
     """Поднять WebSocket-сервер OCPP, к которому подключаются станции."""
-    server = await websockets.serve(on_connect, host, port, subprotocols=["ocpp1.6"])
-    log.info("OCPP CSMS слушает ws://%s:%d", host, port)
-    return server
+    return await serve(on_connect, host, port, subprotocols=["ocpp1.6"])

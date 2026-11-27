@@ -69,7 +69,7 @@ async def test_meter_values_survives_malformed_payload(charge_point):
 
     assert isinstance(result, call_result.MeterValues)
     st = registry.stations["CP_1"]
-    assert st["meter"] is None          # значение не извлеклось, но упасть не должны
+    assert st.get("meter") is None
     assert st["online"] is True
 
 
@@ -123,3 +123,26 @@ async def test_full_session_flow(charge_point):
     )
     assert registry.stations["CP_1"]["status"] == "Available"
     assert registry.stations["CP_1"]["online"] is True
+
+
+async def test_meter_values_ignores_energy_in_mixed_telemetry(charge_point):
+    await charge_point.on_meter_values(connector_id=1, meter_value=[
+        {"sampled_value": [
+            {"value": "83000", "measurand": "Energy.Active.Import.Register", "unit": "Wh"},
+            {"value": "7.2", "measurand": "Power.Active.Import", "unit": "kW"},
+        ]},
+        {"sampled_value": [{"value": "83001", "unit": "Wh"}]},
+    ])
+    assert registry.stations["CP_1"]["meter"] == "7.2"
+    assert registry.stations["CP_1"]["meter_unit"] == "kW"
+
+
+async def test_energy_only_update_preserves_last_power(charge_point):
+    await charge_point.on_meter_values(connector_id=1, meter_value=[
+        {"sampled_value": [{"value": "4200", "unit": "W"}]}
+    ])
+    await charge_point.on_meter_values(connector_id=1, meter_value=[
+        {"sampled_value": [{"value": "9000", "unit": "Wh"}]}
+    ])
+    assert registry.stations["CP_1"]["meter"] == "4200"
+    assert registry.stations["CP_1"]["meter_unit"] == "W"

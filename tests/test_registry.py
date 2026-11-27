@@ -92,3 +92,29 @@ async def test_broadcast_to_multiple_subscribers():
     for q in (q1, q2):
         event = await asyncio.wait_for(q.get(), timeout=1)
         assert event["data"]["status"] == "Faulted"
+
+
+async def test_queued_events_keep_the_state_when_they_were_sent():
+    reg = StationRegistry()
+    await reg.upsert("CP_1", status="Available")
+    queue = await reg.subscribe()
+    await reg.upsert("CP_1", status="Charging")
+    await reg.upsert("CP_1", status="Offline")
+
+    assert queue.get_nowait()["data"]["stations"][0]["status"] == "Available"
+    assert queue.get_nowait()["data"]["status"] == "Charging"
+    assert queue.get_nowait()["data"]["status"] == "Offline"
+
+
+async def test_slow_subscriber_catches_up_with_a_bounded_queue():
+    reg = StationRegistry()
+    queue = await reg.subscribe()
+    for index in range(200):
+        await reg.upsert("CP_1", meter=index)
+
+    assert 0 < queue.qsize() <= queue.maxsize
+    assert queue.get_nowait()["type"] == "snapshot"
+    events = []
+    while not queue.empty():
+        events.append(queue.get_nowait())
+    assert events[-1]["data"]["meter"] == 199

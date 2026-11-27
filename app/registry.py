@@ -12,6 +12,8 @@
 import asyncio
 from datetime import datetime, timezone
 
+SUBSCRIBER_QUEUE_SIZE = 64
+
 
 def _now() -> str:
     """Текущее время в формате ISO 8601 с таймзоной — так его ждёт протокол OCPP."""
@@ -30,7 +32,7 @@ class StationRegistry:
         return {"stations": list(self.stations.values())}
 
     async def subscribe(self) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue()
+        q: asyncio.Queue = asyncio.Queue(maxsize=SUBSCRIBER_QUEUE_SIZE)
         self._subscribers.add(q)
         # сразу шлём полный срез, чтобы дашборд не ждал первого изменения
         await q.put({"type": "snapshot", "data": self.snapshot()})
@@ -41,14 +43,20 @@ class StationRegistry:
 
     def _broadcast(self, event: dict) -> None:
         """Разослать событие всем подписанным дашбордам."""
-        for q in list(self._subscribers):
-            q.put_nowait(event)
+        for queue in self._subscribers:
+            if queue.full():
+                # Медленный дашборд получает свежий срез вместо очереди устаревших событий.
+                while not queue.empty():
+                    queue.get_nowait()
+                    queue.task_done()
+                queue.put_nowait({"type": "snapshot", "data": self.snapshot()})
+            else:
+                queue.put_nowait(event)
 
     async def upsert(self, cp_id: str, **fields) -> None:
         """Создать или обновить станцию и разослать изменение подписчикам."""
-        station = self.stations.get(cp_id, {"id": cp_id})
-        station.update(fields)
-        station["updated_at"] = _now()
+        # Ранее отправленное событие сохраняет значения на момент рассылки.
+        station = {**self.stations.get(cp_id, {"id": cp_id}), **fields, "updated_at": _now()}
         self.stations[cp_id] = station
         self._broadcast({"type": "station", "data": station})
 

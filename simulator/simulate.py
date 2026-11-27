@@ -12,11 +12,13 @@
 import asyncio
 import random
 import sys
+from contextlib import suppress
 from datetime import datetime, timezone
 
-import websockets
 from ocpp.v16 import ChargePoint as BaseChargePoint
 from ocpp.v16 import call
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 
 
 def _now() -> str:
@@ -44,40 +46,35 @@ class SimStation(BaseChargePoint):
         }]))
 
 
-VENDORS = ["ABB", "Schneider", "EVBox", "Wallbox", "PortfolioSim"]
-MODELS = ["Terra 54", "EVlink Pro", "Elvi", "Pulsar Plus", "DemoDC-60"]
+MODELS = ("Demo AC", "Demo DC")
 
 
 async def run_station(index: int):
     cp_id = f"CP_{index:02d}"
-    uri = f"ws://localhost:9000/{cp_id}"
-    async with websockets.connect(uri, subprotocols=["ocpp1.6"]) as ws:
+    uri = f"ws://127.0.0.1:9000/{cp_id}"
+    async with connect(uri, subprotocols=["ocpp1.6"]) as ws:
         cp = SimStation(cp_id, ws)
-        asyncio.ensure_future(cp.start())        # слушаем ответы CSMS в фоне
-
-        await cp.boot(random.choice(MODELS), random.choice(VENDORS))
-        await cp.status("Available")
-
-        while True:
-            await cp.heartbeat()
-            # с некоторой вероятностью станция уходит в «зарядку»
-            if random.random() < 0.45:
+        receiver = asyncio.create_task(cp.start())
+        try:
+            await cp.boot(MODELS[index % len(MODELS)], "PortfolioSim")
+            await cp.status("Available")
+            await asyncio.sleep(index % 3)
+            while not receiver.done():
+                await cp.heartbeat()
                 await cp.status("Charging")
-                for _ in range(random.randint(2, 4)):
+                for _ in range(3):
                     await cp.meter(random.randint(3_000, 22_000))
-                    await asyncio.sleep(random.uniform(1.5, 3))
+                    await asyncio.sleep(2)
                 await cp.status("Available")
-            # изредка имитируем неисправность
-            elif random.random() < 0.08:
-                await cp.status("Faulted")
-                await asyncio.sleep(3)
-                await cp.status("Available")
-
-            await asyncio.sleep(random.uniform(3, 6))
+                await asyncio.sleep(4)
+        finally:
+            receiver.cancel()
+            with suppress(asyncio.CancelledError, ConnectionClosed):
+                await receiver
 
 
 async def main(n: int):
-    print(f"Поднимаю {n} станций, подключаюсь к ws://localhost:9000 ...")
+    print(f"Запускаю {n} станций, подключаюсь к ws://127.0.0.1:9000")
     await asyncio.gather(*(run_station(i + 1) for i in range(n)))
 
 

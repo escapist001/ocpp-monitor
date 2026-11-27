@@ -1,0 +1,114 @@
+  :root{
+    --bg:#0a0e15; --panel:#121826; --panel-2:#172032; --line:#232d40;
+    --text:#e6ecf7; --muted:#7b879c; --dim:#5a667c;
+    --green:#35d08a; --blue:#3fa9f5; --amber:#f5b33f; --red:#f5655b; --slate:#5a667c;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,sans-serif;
+    /* тонкая координатная сетка — «энергосеть» как подложка */
+    background-image:linear-gradient(var(--line) 1px,transparent 1px),
+                     linear-gradient(90deg,var(--line) 1px,transparent 1px);
+    background-size:44px 44px; background-position:center; background-attachment:fixed;
+  }
+  body::before{ /* затемняем сетку виньеткой, чтобы не рябило */
+    content:""; position:fixed; inset:0; pointer-events:none;
+    background:radial-gradient(120% 80% at 50% 0%, rgba(10,14,21,.55), var(--bg) 70%);
+  }
+  .mono{ font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-variant-numeric:tabular-nums; }
+
+  header{
+    position:relative; padding:30px 30px 24px; border-bottom:1px solid var(--line);
+    display:flex; align-items:flex-end; gap:34px; flex-wrap:wrap;
+    background:linear-gradient(180deg,#0d1220, rgba(10,14,21,0));
+  }
+  .brand{ display:flex; flex-direction:column; gap:10px; }
+  .eyebrow{ font-size:11px; letter-spacing:3px; text-transform:uppercase; color:var(--muted);
+    display:flex; align-items:center; gap:9px; }
+  .live-dot{ width:8px;height:8px;border-radius:50%; background:var(--slate); }
+  .live-dot.on{ background:var(--green); box-shadow:0 0 0 0 rgba(53,208,138,.6); animation:ping 2s infinite; }
+  @keyframes ping{0%{box-shadow:0 0 0 0 rgba(53,208,138,.5)}70%{box-shadow:0 0 0 8px rgba(53,208,138,0)}100%{box-shadow:0 0 0 0 rgba(53,208,138,0)}}
+
+  /* Сигнатура: суммарная живая мощность сети */
+  .power-hero{ display:flex; align-items:baseline; gap:12px; }
+  .power-value{ font-size:64px; font-weight:600; line-height:.9; letter-spacing:-1px;
+    background:linear-gradient(180deg,#eaf4ff,#8fd0ff); -webkit-background-clip:text;
+    background-clip:text; -webkit-text-fill-color:transparent; }
+  .power-unit{ font-size:20px; color:var(--muted); font-weight:500; }
+  /* живой график суммарной мощности сети */
+  .spark-wrap{ margin-top:12px; position:relative; width:min(420px,60vw); height:52px; }
+  .spark{ display:block; width:100%; height:100%; }
+  .spark-base{ position:absolute; left:0; right:0; bottom:0; height:1px; background:var(--line); }
+
+  .stats{ margin-left:auto; display:flex; gap:12px; flex-wrap:wrap; }
+  .stat{ background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    padding:12px 18px; min-width:104px; }
+  .stat .n{ font-size:26px; font-weight:600; line-height:1; transition:color .3s; }
+  .stat .n small{ font-size:12px; color:var(--muted); font-weight:500; margin-left:2px; }
+  .stat .l{ font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); margin-top:6px; }
+  .stat.charging .n{color:var(--blue);} .stat.available .n{color:var(--green);} .stat.offline .n{color:var(--slate);}
+  .stat.peak .n{color:var(--amber);}
+
+  main{ position:relative; padding:26px 30px 60px; }
+  .grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(272px,1fr)); gap:16px; }
+
+  .card{
+    position:relative; background:var(--panel); border:1px solid var(--line);
+    border-radius:16px; padding:18px 18px 16px; overflow:hidden;
+    animation:pop .35s cubic-bezier(.2,.8,.2,1);
+    transition:border-color .25s, transform .18s, box-shadow .25s;
+  }
+  .card:hover{ transform:translateY(-2px); border-color:#31405c; box-shadow:0 14px 40px rgba(0,0,0,.4); }
+  @keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98);}to{opacity:1;transform:none;}}
+  /* вспышка при смене статуса станции */
+  .card.flash{ animation:flash .9s ease; }
+  @keyframes flash{ 0%{box-shadow:0 0 0 0 rgba(63,169,245,0);}
+    28%{box-shadow:0 0 0 2px rgba(63,169,245,.55), 0 0 34px rgba(63,169,245,.28);}
+    100%{box-shadow:0 0 0 0 rgba(63,169,245,0);} }
+  .card::before{ content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--slate); transition:background .3s; }
+  .card[data-s="Charging"]::before{ background:var(--blue); }
+  .card[data-s="Available"]::before{ background:var(--green); }
+  .card[data-s="Faulted"]::before{ background:var(--red); }
+  .card[data-s="Offline"]{ opacity:.5; }
+
+  /* «Ток» бежит по заряжающейся станции */
+  .card[data-s="Charging"]::after{ content:""; position:absolute; left:0; top:0; bottom:0; width:3px;
+    background:repeating-linear-gradient(180deg,transparent 0 6px,#bfe6ff 6px 12px);
+    animation:current 1s linear infinite; }
+  @keyframes current{ from{background-position:0 0;} to{background-position:0 12px;} }
+
+  .top{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .cid{ font-size:16px; font-weight:600; } .cid.mono{ letter-spacing:.5px; }
+  .model{ font-size:12px; color:var(--muted); margin-top:3px; }
+  .chip{ font-size:11px; font-weight:600; letter-spacing:.4px; padding:5px 11px; border-radius:20px;
+    border:1px solid transparent; white-space:nowrap; transition:all .3s; }
+  .chip[data-s="Charging"]{ color:var(--blue); background:rgba(63,169,245,.12); border-color:rgba(63,169,245,.32);}
+  .chip[data-s="Available"]{ color:var(--green); background:rgba(53,208,138,.12); border-color:rgba(53,208,138,.32);}
+  .chip[data-s="Faulted"]{ color:var(--red); background:rgba(245,101,91,.12); border-color:rgba(245,101,91,.32);}
+  .chip[data-s="Offline"],.chip[data-s="Connected"]{ color:var(--muted); background:rgba(122,135,156,.12); border-color:rgba(122,135,156,.3);}
+
+  .meter{ margin-top:18px; height:40px; display:flex; align-items:center; gap:10px; }
+  .bolt{ width:16px; height:22px; color:var(--blue); }
+  .card[data-s="Charging"] .bolt{ animation:boltpulse 1.1s ease-in-out infinite; }
+  @keyframes boltpulse{0%,100%{opacity:.4;}50%{opacity:1;}}
+  .kw{ font-size:26px; font-weight:600; } .kw small{ font-size:13px; color:var(--muted); font-weight:500; margin-left:2px; }
+  .kw.dim{ color:var(--dim); }
+
+  .foot{ margin-top:14px; padding-top:12px; border-top:1px solid var(--line);
+    display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
+
+  .empty{ color:var(--muted); text-align:center; padding:80px 0; font-size:15px; }
+
+  @media (max-width:640px){ header{gap:22px;} .power-value{font-size:48px;} .stats{margin-left:0; width:100%;} }
+  @media (prefers-reduced-motion:reduce){ *{animation:none!important; transition:none!important;} }
+
+  .demo-note { margin: 0 0 18px; color: var(--muted); }
+  .demo-note a { color: var(--blue); }
+  .cid, .model { overflow-wrap: anywhere; }
+  @media (max-width: 480px) {
+    header, main { padding-left: 16px; padding-right: 16px; }
+    .grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  .meter-reading { display: inline-flex; align-items: center; gap: 10px; }
+  [hidden] { display: none; }

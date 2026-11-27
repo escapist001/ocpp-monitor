@@ -7,6 +7,7 @@
   /                   — статическая страница дашборда (web/index.html).
 """
 
+import asyncio
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -24,18 +25,40 @@ async def get_stations():
     return registry.snapshot()
 
 
+async def send_events(websocket: WebSocket, queue: asyncio.Queue):
+    while True:
+        event = await queue.get()
+        try:
+            await websocket.send_json(event)
+        finally:
+            queue.task_done()
+
+
+async def wait_for_disconnect(websocket: WebSocket):
+    # Дашборд только читает. Следим за отключением даже в паузах телеметрии.
+    while (await websocket.receive())["type"] != "websocket.disconnect":
+        pass
+
+
 @app.websocket("/ws")
 async def stream(websocket: WebSocket):
     await websocket.accept()
     queue = await registry.subscribe()
+    tasks = {
+        asyncio.create_task(send_events(websocket, queue)),
+        asyncio.create_task(wait_for_disconnect(websocket)),
+    }
     try:
-        while True:
-            event = await queue.get()
-            await websocket.send_json(event)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
     except WebSocketDisconnect:
         pass
     finally:
         registry.unsubscribe(queue)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 # статику монтируем последней, чтобы /api и /ws имели приоритет
