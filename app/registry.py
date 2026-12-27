@@ -1,57 +1,80 @@
-"""
-Реестр станций — единый источник правды о состоянии всех зарядных станций.
-
-Здесь же живёт механизм «подписки»: дашборд открывает WebSocket, подписывается,
-и при любом изменении состояния станции получает событие. Так дашборд обновляется
-в реальном времени, без опроса сервера по таймеру.
-
-Оба сервера (OCPP и веб-дашборд) работают в одном процессе и одном event loop,
-поэтому им достаточно общего объекта в памяти — без внешней базы или брокера.
-"""
-
+"""Реестр станций и наблюдаемые разрывы связи за текущий запуск."""
 import asyncio
+from collections import deque
 from datetime import datetime, timezone
+import time
 
 
-def _now() -> str:
-    """Текущее время в формате ISO 8601 с таймзоной — так его ждёт протокол OCPP."""
+def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
 class StationRegistry:
-    def __init__(self) -> None:
-        # id станции -> словарь с её состоянием
-        self.stations: dict[str, dict] = {}
-        # очереди подписчиков (каждый открытый дашборд = одна очередь)
-        self._subscribers: set[asyncio.Queue] = set()
+    def __init__(self, *, clock=time.monotonic, now=_now, history_limit=100):
+        if history_limit < 1:
+            raise ValueError('history_limit must be positive')
+        self.stations = {}
+        self._subscribers = set()
+        self._clock, self._now = clock, now
+        self._active = {}
+        self._closed = deque(maxlen=history_limit)
+        self._serial = 0
+        self.history_limit = history_limit
 
-    def snapshot(self) -> dict:
-        """Полный текущий срез — отдаём новому дашборду сразу после подключения."""
-        return {"stations": list(self.stations.values())}
+    def incidents(self):
+        tick = self._clock()
+        items = []
+        for item in [*self._closed, *self._active.values()]:
+            value = {k: v for k, v in item.items() if not k.startswith('_')}
+            if value['ended_at'] is None:
+                value['duration_seconds'] = max(0, tick - item['_started_tick'])
+            value['duration_seconds'] = round(value['duration_seconds'], 1)
+            items.append(value)
+        return {'items': sorted(items, key=lambda x: x['id'], reverse=True),
+                'active_count': len(self._active), 'resolved_count': len(self._closed),
+                'history_limit': self.history_limit}
 
-    async def subscribe(self) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue()
+    def snapshot(self):
+        return {'stations': [dict(s) for s in self.stations.values()], 'incidents': self.incidents()}
+
+    async def subscribe(self):
+        q = asyncio.Queue()
         self._subscribers.add(q)
-        # сразу шлём полный срез, чтобы дашборд не ждал первого изменения
-        await q.put({"type": "snapshot", "data": self.snapshot()})
+        await q.put({'type': 'snapshot', 'data': self.snapshot()})
         return q
 
-    def unsubscribe(self, q: asyncio.Queue) -> None:
+    def unsubscribe(self, q):
         self._subscribers.discard(q)
 
-    def _broadcast(self, event: dict) -> None:
-        """Разослать событие всем подписанным дашбордам."""
+    def _broadcast(self, event):
         for q in list(self._subscribers):
             q.put_nowait(event)
 
-    async def upsert(self, cp_id: str, **fields) -> None:
-        """Создать или обновить станцию и разослать изменение подписчикам."""
-        station = self.stations.get(cp_id, {"id": cp_id})
+    async def upsert(self, cp_id, **fields):
+        station = dict(self.stations.get(cp_id, {'id': cp_id}))
+        previous_online = station.get('online')
         station.update(fields)
-        station["updated_at"] = _now()
+        station['updated_at'] = self._now()
         self.stations[cp_id] = station
-        self._broadcast({"type": "station", "data": station})
+        changed = False
+        # Повторный Offline не открывает ещё один инцидент. Первый контакт
+        # не считается восстановлением: до наблюдения историю не выдумываем.
+        if fields.get('online') is False and previous_online is True and cp_id not in self._active:
+            self._serial += 1
+            self._active[cp_id] = {'id': self._serial, 'station_id': cp_id,
+                                  'started_at': self._now(), 'ended_at': None,
+                                  'duration_seconds': 0, '_started_tick': self._clock()}
+            changed = True
+        elif fields.get('online') is True and cp_id in self._active:
+            item = self._active.pop(cp_id)
+            item['ended_at'] = self._now()
+            # Монотонные часы сохраняют длительность при переводе системных часов.
+            item['duration_seconds'] = max(0, self._clock() - item['_started_tick'])
+            self._closed.append(item)
+            changed = True
+        self._broadcast({'type': 'station', 'data': dict(station)})
+        if changed:
+            self._broadcast({'type': 'incidents', 'data': self.incidents()})
 
 
-# единый экземпляр на весь процесс
 registry = StationRegistry()

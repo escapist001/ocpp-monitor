@@ -110,6 +110,18 @@
 
   .empty{ color:var(--muted); text-align:center; padding:80px 0; font-size:15px; }
 
+  .diagnostics{position:relative;margin-top:30px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;}
+  .diagnostics h2{margin:0 0 8px;font-size:20px;}
+  .diagnostics p{color:var(--muted);font-size:13px;line-height:1.6;}
+  .incident{border-top:1px solid var(--line);padding:12px 0;}
+  .incident summary{cursor:pointer;display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:44px;}
+  .incident summary::before{content:'›';font-size:22px;color:var(--muted);}
+  .incident[open] summary::before{content:'⌄';}
+  .incident summary:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-radius:4px;}
+  .incident strong{overflow-wrap:anywhere;min-width:0;max-width:100%;}
+  .incident-state{color:var(--green);}.incident[data-active="true"] .incident-state{color:var(--amber);}
+  .incident-duration{margin-left:auto;font-variant-numeric:tabular-nums;}
+  .incident p{margin:8px 0 0 25px;overflow-wrap:anywhere;}
   @media (max-width:640px){ header{gap:22px;} .power-value{font-size:48px;} .stats{margin-left:0; width:100%;} }
   @media (prefers-reduced-motion:reduce){ *{animation:none!important; transition:none!important;} }
 </style>
@@ -137,6 +149,12 @@
   <main>
     <div class="grid" id="grid"></div>
     <div class="empty" id="empty">Ждём подключения станций… запусти симулятор.</div>
+    <section class="diagnostics" aria-labelledby="incidents-title">
+      <h2 id="incidents-title">Разрывы связи</h2>
+      <p id="incident-counts" role="status">Событий пока нет</p>
+      <div id="incident-list"></div>
+      <p>Время от наблюдаемого разрыва до нового подключения. Показаны последние 100 восстановлений и все открытые случаи. Журнал хранится до перезапуска сервера.</p>
+    </section>
   </main>
 
 <script>
@@ -240,6 +258,40 @@ function tick(now){
 }
 requestAnimationFrame(tick);
 
+const incidentNodes = new Map();
+function durationText(seconds){
+  const n=Math.max(0,Math.floor(seconds));
+  return n<60 ? `${n} с` : `${Math.floor(n/60)} мин ${n%60} с`;
+}
+function renderIncidents(data){
+  const list=document.getElementById('incident-list'), keep=new Set(data.items.map(x=>x.id));
+  document.getElementById('incident-counts').textContent=data.items.length
+    ? `Открыто: ${data.active_count} · восстановлено: ${data.resolved_count}` : 'Событий пока нет';
+  for(const [id,entry] of incidentNodes)if(!keep.has(id)){entry.node.remove();incidentNodes.delete(id);}
+  for(const item of [...data.items].reverse()){
+    let entry=incidentNodes.get(item.id);
+    if(!entry){
+      const node=document.createElement('details');node.className='incident';
+      node.innerHTML='<summary><strong class="mono"></strong><span class="incident-state"></span><span class="incident-duration mono"></span></summary><p></p>';
+      list.prepend(node);entry={node};incidentNodes.set(item.id,entry);
+    }
+    entry.item=item;entry.received=performance.now();
+    entry.node.dataset.active=String(!item.ended_at);
+    entry.node.querySelector('strong').textContent=item.station_id;
+    entry.node.querySelector('.incident-state').textContent=item.ended_at?'Связь восстановлена':'Нет связи';
+    const started=new Date(item.started_at).toLocaleString('ru-RU');
+    const ended=item.ended_at?new Date(item.ended_at).toLocaleString('ru-RU'):'ожидаем подключения';
+    entry.node.querySelector('p').textContent=`Разрыв: ${started}. Восстановление: ${ended}.`;
+  }
+  updateIncidentDurations();
+}
+function updateIncidentDurations(){
+  for(const entry of incidentNodes.values()){
+    const elapsed=entry.item.ended_at?0:(performance.now()-entry.received)/1000;
+    entry.node.querySelector('.incident-duration').textContent=durationText(entry.item.duration_seconds+elapsed);
+  }
+}
+setInterval(updateIncidentDurations,1000);
 function connect(){
   const proto = location.protocol==='https:'?'wss':'ws';
   const ws = new WebSocket(`${proto}://${location.host}/ws`);
@@ -247,8 +299,9 @@ function connect(){
   ws.onopen=()=>{ dot.classList.add('on'); conn.textContent='в реальном времени'; };
   ws.onclose=()=>{ dot.classList.remove('on'); conn.textContent='переподключение…'; setTimeout(connect,1500); };
   ws.onmessage=(e)=>{ const ev=JSON.parse(e.data);
-    if(ev.type==='snapshot'){ ev.data.stations.forEach(apply); }
-    else if(ev.type==='station'){ apply(ev.data); } };
+    if(ev.type==='snapshot'){ ev.data.stations.forEach(apply); if(ev.data.incidents)renderIncidents(ev.data.incidents); }
+    else if(ev.type==='station'){ apply(ev.data); }
+    else if(ev.type==='incidents'){ renderIncidents(ev.data); } };
 }
 connect();
 setInterval(()=>Object.values(S).forEach(render),15000);

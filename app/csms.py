@@ -22,6 +22,7 @@ from .registry import registry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s")
 log = logging.getLogger("csms")
+_connections = {}
 
 
 def _now() -> str:
@@ -105,6 +106,8 @@ async def on_connect(websocket):
     if websocket.subprotocol != "ocpp1.6":
         log.warning("%s подключилась без субпротокола ocpp1.6", cp_id)
 
+    # Позднее закрытие старого сокета не должно отключить уже новую сессию.
+    _connections[cp_id] = websocket
     cp = ChargePoint(cp_id, websocket)
     await registry.upsert(cp_id, status="Connected", online=True)
     log.info("Станция %s подключилась", cp_id)
@@ -113,8 +116,10 @@ async def on_connect(websocket):
     except websockets.ConnectionClosed:
         pass
     finally:
-        await registry.upsert(cp_id, online=False, status="Offline")
-        log.info("Станция %s отключилась", cp_id)
+        if _connections.get(cp_id) is websocket:
+            _connections.pop(cp_id, None)
+            await registry.upsert(cp_id, online=False, status="Offline")
+            log.info("Станция %s отключилась", cp_id)
 
 
 async def start_ocpp_server(host: str = "0.0.0.0", port: int = 9000):
