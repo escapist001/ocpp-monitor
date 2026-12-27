@@ -9,12 +9,13 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .registry import registry
 from .report import build_incident_report
+from .recurring import build_recurring_report
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -49,6 +50,15 @@ async def export_incidents():
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
     })
+
+
+@app.get('/api/incidents/recurring/export')
+async def export_recurring(min_occurrences: int = 3, reconnect_window_seconds: int = 600):
+    try:
+        report=build_recurring_report(registry.snapshot(),min_occurrences=min_occurrences,reconnect_window_seconds=reconnect_window_seconds)
+    except ValueError as error:
+        raise HTTPException(status_code=400,detail=str(error)) from error
+    return JSONResponse(report,headers={'Content-Disposition':'attachment; filename="ocpp-recurring.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
 
 # статику монтируем последней, чтобы /api и /ws имели приоритет
