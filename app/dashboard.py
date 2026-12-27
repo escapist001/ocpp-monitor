@@ -10,9 +10,11 @@
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .registry import registry
+from .report import build_incident_report
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -36,6 +38,17 @@ async def stream(websocket: WebSocket):
         pass
     finally:
         registry.unsubscribe(queue)
+
+
+@app.get("/api/incidents/export")
+async def export_incidents():
+    # Снимок берём один раз: открытые интервалы и агрегаты относятся к одному моменту.
+    report = build_incident_report(registry.snapshot())
+    return JSONResponse(report, headers={
+        'Content-Disposition': 'attachment; filename="ocpp-incidents.json"',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+    })
 
 
 # статику монтируем последней, чтобы /api и /ws имели приоритет
