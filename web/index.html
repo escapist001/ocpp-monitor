@@ -59,6 +59,20 @@
         <input aria-label="Момент записи" id="record-position" type="range" min="0" max="0" value="0">
         <div class="replay-time"><span id="record-index"></span><span id="record-mode"></span></div>
         <ul id="record-log"></ul>
+        <section class="event-trail" aria-labelledby="record-heading">
+          <div class="event-tools">
+            <h3 id="record-heading">Сбои <span id="record-total" class="number"></span></h3>
+            <select id="record-event-kind" aria-label="Какие сбои показать">
+              <option value="">Все сбои</option>
+              <option value="Offline">Потеря связи</option>
+              <option value="Faulted">Ошибки</option>
+            </select>
+          </div>
+          <p>Выбери событие, чтобы перейти к кадру. Знак ≤ означает, что станция уже была в этом состоянии при первом наблюдении.</p>
+          <div id="record-events"></div>
+          <p id="record-empty" hidden>В этой части записи таких сбоев нет.</p>
+          <button type="button" id="record-more" hidden>Показать ещё</button>
+        </section>
         <p>До 180 последних изменений в этой вкладке. На шкале один столбец на каждое изменение.</p>
       </div>
     </details>

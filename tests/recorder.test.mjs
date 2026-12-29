@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRecorder } from '../web/recorder.js';
+import { createRecorder, incidents } from '../web/recorder.js';
 
 const charging = { id: 'CP_01', online: true, status: 'Charging', meter: 4.2, meter_unit: 'kW' };
 const free = { id: 'CP_02', online: true, status: 'Available', meter: null };
@@ -111,4 +111,27 @@ test('the default history retains 180 frames and rejects invalid limits or times
   assert.equal(recorder.frames()[0].at, 1);
   assert.throws(() => recorder.capture([], NaN), RangeError);
   for (const limit of [0, -1, 2.5, Infinity]) assert.throws(() => createRecorder(limit), RangeError);
+});
+
+test('интервалы отличают смену статуса, отсутствие станции и начало до записи', () => {
+  const shot = (at, ...stations) => ({ at, stations });
+  const loss = { ...charging, online: false };
+  const error = { ...charging, status: 'Faulted' };
+  const initial = { ...free, online: false };
+  const rows = incidents([shot(10, initial, charging), shot(11, initial, loss),
+    shot(12, initial, loss), shot(13, error), shot(14, charging)]);
+  assert.deepEqual(rows.map(({id,start,last,end,next,power}) => [id,start,last,end,next,power]), [
+    ['CP_01', 3, 3, 4, 'Charging', null], ['CP_01', 1, 2, 3, 'Faulted', 4.2],
+    ['CP_02', 0, 2, 3, null, null],
+  ]);
+  assert.equal(rows.at(-1).prior, null);
+  assert.deepEqual(incidents([]), []);
+});
+test('пропуск показаний не превращается в ноль и сбой последнего кадра остаётся открытым', () => {
+  for (const [meter, expected] of [[null,null],[0,0],[1250,1.25]]) {
+    const { end,power } = incidents([{stations:[{...charging,meter,meter_unit:'W'}]},
+      {stations:[{...charging, online:false}]}])[0];
+    assert.equal(power,expected);
+    assert.equal(end,undefined);
+  }
 });

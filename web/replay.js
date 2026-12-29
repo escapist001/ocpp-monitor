@@ -1,4 +1,4 @@
-import { createRecorder } from './recorder.js';
+import { createRecorder, incidents } from './recorder.js';
 import { summarize } from './telemetry.js';
 
 export function mountReplay(labels) {
@@ -13,7 +13,76 @@ export function mountReplay(labels) {
   let frames = [];
   let scope = [];
 
+  const kind = el('event-kind');
+  const list = el('events');
+  const expand = el('more');
+  let limit = 5;
+
+  function renderEvents() {
+    const events = incidents(frames).filter(item => !kind.value || item.code === kind.value);
+    const rows = events.slice(0, limit).map(item => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.dataset.state = item.code;
+      row.dataset.index = item.start;
+      const head = document.createElement('b');
+      head.textContent = item.id;
+      const tag = document.createElement('span');
+      tag.textContent = item.code === 'Offline' ? 'Нет связи' : 'Ошибка';
+      const time = document.createElement('time');
+      const first = format.format(frames[item.start].at);
+      time.textContent = (item.prior ? '' : '≤ ') + first;
+      const detail = document.createElement('small');
+      const change = item.end === undefined ? 'В последнем кадре' :
+        (item.next ? 'Затем ' + label(item.next).toLowerCase() : 'Нет данных') + ' · ' + format.format(frames[item.end].at);
+      detail.textContent = (item.power == null ? '' : 'До сбоя ' + item.power.toFixed(1).replace('.', ',') + ' кВт · ') + change;
+      row.append(time, head, tag, detail);
+      row.addEventListener('click', () => {
+        frozen ??= scope;
+        range.value = String(item.start);
+        renderMoment();
+        range.focus();
+        range.scrollIntoView({ block: 'center', behavior: 'instant' });
+      });
+      return row;
+    });
+    el('total').textContent = String(events.length);
+    el('empty').hidden = !!events.length;
+    expand.hidden = events.length <= limit;
+    list.replaceChildren(...rows);
+    markEvent();
+  }
+
+  function markEvent() {
+    list.querySelectorAll('button').forEach(button => {
+      button.setAttribute('aria-current', String(button.dataset.index === range.value));
+    });
+  }
+  // Перед ручным разбором останавливаем только просмотр, иначе новые
+  // события сдвинут кнопки под пальцем. Сбор показаний идёт дальше.
+  const freeze = () => {
+    frozen ??= scope;
+    renderMoment();
+  };
+  list.addEventListener('focusin', freeze);
+  kind.addEventListener('change', () => {
+    freeze();
+    limit = 5;
+    renderEvents();
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      list.animate?.([{opacity: .45, transform: 'translateX(6px)'}, {opacity: 1, transform: 'none'}], {duration: 160});
+    }
+  });
+  expand.addEventListener('click', () => {
+    freeze();
+    const first = limit;
+    limit += 10;
+    renderEvents();
+    list.children[first]?.focus();
+  });
+
   function renderMoment() {
+    markEvent();
     const index = Number(range.value);
     const frame = frames[index];
     if (!frame) return;
@@ -73,6 +142,7 @@ export function mountReplay(labels) {
     range.disabled = frames.length === 1;
     if (!frozen) range.value = range.max;
     document.getElementById('recorder').hidden = false;
+    renderEvents();
     renderMoment();
   }
 

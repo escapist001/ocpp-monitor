@@ -35,3 +35,35 @@
   .replay[open] #recorder { animation: slide-down .24s ease-out; }
   @keyframes slide-down { from { opacity: 0; transform: translateY(-4px); } }
 }
+
+.event-trail { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.event-tools { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; justify-content:space-between; }
+.event-tools h3 { font-size: 1.06rem; }
+#record-total { color:var(--muted); font-weight:400; margin-left:.25em; }
+.event-tools select, #record-more {
+  background:var(--surface-strong); color:var(--ink); border:1px solid var(--line);
+  padding:.55rem .85rem; font:inherit; border-radius:.45rem; min-height:44px; cursor:pointer;
+}
+.event-trail p { color:var(--muted); font-size:.86rem; margin:.6rem 0 1rem; max-width:76ch; }
+#record-events button {
+  display:grid; width:100%; align-items:center; background:none; border:none;
+  grid-template-columns:6.5rem minmax(7rem,1fr) 6.5rem 2fr; gap:.3rem 1rem; padding:.75rem .6rem;
+  font:inherit; text-align:left; color:inherit; cursor:pointer; border-top:1px solid var(--line);
+}
+#record-events button:hover, #record-events button[aria-current="true"] { background:var(--surface-strong); }
+#record-events button[aria-current="true"] { box-shadow:inset 3px 0 var(--accent); }
+#record-events b, #record-events time { font:500 .9rem monospace; overflow-wrap:anywhere; }
+#record-events time, #record-events small { color:var(--muted); font-variant-numeric:tabular-nums; }
+#record-events span { color:var(--faulted); font-size:.87rem; }
+#record-events button[data-state=Offline] span { color:var(--offline); }
+#record-more { margin-top:.8rem; }
+@media (max-width:820px) {
+  #record-events button { grid-template-columns:auto minmax(0,1fr) auto; gap:.3rem .6rem; }
+  #record-events small { grid-column:1/-1; }
+}
+@media (max-width:440px) {
+  #record-events button { grid-template-columns:minmax(0,1fr) auto; }
+  #record-events b { grid-column:1; grid-row:1; }
+  #record-events time { text-align:right; }
+  #record-events span { grid-column:1/-1; }
+}

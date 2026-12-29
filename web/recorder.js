@@ -67,3 +67,38 @@ export function createRecorder(limit = 180) {
     clear() { history.length = 0; },
   };
 }
+
+// Это наблюдаемые интервалы журнала. Начало до первого кадра и исчезновение
+// станции из данных не означают, что мы знаем время отказа или восстановления.
+export function incidents(frames) {
+  const events = [];
+  const active = new Map();
+  let previous = new Map();
+  for (const [index, frame] of frames.entries()) {
+    const current = new Map(frame.stations.map(s => [s.id, s]));
+    for (const [id, event] of active) {
+      const row = current.get(id);
+      const status = statusOf(row);
+      if (event.code === status) {
+        event.last = index;
+        continue;
+      }
+      event.next = status;
+      event.end = index;
+      active.delete(id);
+    }
+    for (const [id, station] of current) {
+      const code = statusOf(station);
+      if (active.has(id) || (code !== 'Faulted' && code !== 'Offline')) continue;
+      const before = previous.get(id);
+      const value = before?.online && before.status === 'Charging' &&
+        ['W', 'kW'].includes(before.meter_unit) && before.meter != null &&
+        Number.isFinite(Number(before.meter)) && Number(before.meter) >= 0 ? reading(before) : null;
+      const event = { id, code, start: index, last: index, prior: statusOf(before), power: value };
+      active.set(id, event);
+      events.push(event);
+    }
+    previous = current;
+  }
+  return events.reverse();
+}
