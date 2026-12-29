@@ -6,6 +6,7 @@
   <meta name="description" content="Дашборд зарядных станций по OCPP 1.6 с интерактивным демо.">
   <title>OCPP Monitor · сеть зарядных станций</title>
   <link rel="stylesheet" href="./dashboard.css">
+  <link rel="stylesheet" href="./replay.css">
 </head>
 <body>
   <header class="site-header">
@@ -44,6 +45,23 @@
         </dl>
       </div>
     </section>
+
+    <details class="replay" id="replay">
+      <summary>История сети <span class="number" id="record-count">Ждём данные</span></summary>
+      <div id="recorder" hidden>
+        <div class="record-controls">
+          <select aria-label="Станция в истории" id="record-station"></select>
+          <button id="record-now" type="button" disabled>К последнему</button>
+          <button id="record-save" type="button">Скачать JSON</button>
+        </div>
+        <div class="replay-time number"><time id="record-time"></time><strong id="record-power"></strong></div>
+        <div id="record-chart" aria-hidden="true"></div>
+        <input aria-label="Момент записи" id="record-position" type="range" min="0" max="0" value="0">
+        <div class="replay-time"><span id="record-index"></span><span id="record-mode"></span></div>
+        <ul id="record-log"></ul>
+        <p>До 180 последних изменений в этой вкладке. На шкале один столбец на каждое изменение.</p>
+      </div>
+    </details>
 
     <section class="stations" aria-labelledby="stations-title">
       <div class="section-heading">

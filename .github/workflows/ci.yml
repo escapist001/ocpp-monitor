@@ -24,7 +24,7 @@ jobs:
           node-version: "22"
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
-      - run: node --test tests/telemetry.test.mjs
+      - run: node --test tests/telemetry.test.mjs tests/recorder.test.mjs
 
   publish-demo:
     needs: test

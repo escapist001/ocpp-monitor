@@ -1,0 +1,37 @@
+.replay { margin-top: 1.4rem; border-block: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.replay summary { cursor: pointer; font-weight: 600; padding-block: 1rem; color: var(--accent); }
+.replay summary span { display: inline-block; font-size: .85rem; margin-left: .55rem; color: var(--muted); font-weight: 400; }
+#recorder { padding: .3rem 0 1.2rem; }
+#recorder p, .replay-time { font-size: .86rem; color: var(--muted); }
+.record-controls, .replay-time { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.replay-time time, .replay-time strong { color: var(--ink); font-size: 1.28rem; font-weight: 500; }
+.record-controls { margin-bottom: 1.25rem; }
+.record-controls :is(select,button) {
+  color: var(--ink); background: var(--surface); padding: .55rem .85rem; font: inherit;
+  font-size: .92rem; border: 1px solid var(--line); border-radius: .45rem; min-height: 44px; cursor: pointer;
+}
+.record-controls select { margin-right: auto; min-width: 13rem; max-width: 100%; }
+.record-controls :is(select,button):hover:enabled { border-color: var(--accent); }
+.record-controls button:disabled { cursor: default; opacity: .58; }
+#record-position { width: 100%; cursor: ew-resize; min-height: 38px; margin: 0; accent-color: var(--accent); }
+#record-chart {
+  height: 4.65rem; margin: .55rem .5rem 0; display: flex; align-items: flex-end; justify-content: space-between;
+  background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 25%);
+}
+#record-chart i { width: 100%; max-width: 2rem; margin-inline: 1px; border-radius: .15rem .15rem 0 0; background: var(--charging); opacity: .48; }
+#record-chart i.current { background: var(--accent); opacity: 1; }
+#record-log { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: .4rem 1.4rem; }
+#record-log li { display: flex; flex-wrap: wrap; gap: .25rem .65rem; align-items: center; justify-content: space-between; font-size: .88rem; padding: .55rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#record-log b { font: 500 .9rem monospace; color: var(--muted); }
+#record-log [data-state=Charging] { color: var(--charging); }
+#record-log [data-state=Available] { color: var(--available); }
+#record-log [data-state=Faulted], #record-log [data-state=Offline] { color: var(--faulted); }
+@media (max-width: 620px) {
+  .record-controls select { width: 100%; }
+  .record-controls button { flex: 1; padding-inline: .35rem; font-size: .85rem; }
+  #record-chart i { margin-inline: .25px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .replay[open] #recorder { animation: slide-down .24s ease-out; }
+  @keyframes slide-down { from { opacity: 0; transform: translateY(-4px); } }
+}

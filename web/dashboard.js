@@ -1,3 +1,4 @@
+import { mountReplay } from './replay.js';
 import { startDemo } from './demo.js';
 import { powerInKw, summarize } from './telemetry.js';
 
@@ -14,6 +15,7 @@ const STATUSES = new Map([
   ['Reserved', 'Зарезервирована'],
   ['Unavailable', 'Недоступна'],
 ]);
+const capture = mountReplay(STATUSES);
 const SAMPLE_INTERVAL_MS = 250;
 const HISTORY_SIZE = 140;
 
@@ -82,7 +84,9 @@ function renderStation(station) {
 }
 
 function updateTotals() {
-  const current = summarize([...stations.values()]);
+  const snapshot = [...stations.values()];
+  capture(snapshot);
+  const current = summarize(snapshot);
   totals = { ...totals, ...current, peak: Math.max(totals.peak, current.power) };
   applyFilter();
 }
