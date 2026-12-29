@@ -5,7 +5,7 @@
 <a href="https://escapist001.github.io/ocpp-monitor/">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/preview/cover.jpg">
-    <img src="docs/preview/cover.webp" width="100%" alt="На дисплее зарядной станции меняется шкала мощности">
+    <img src="docs/preview/cover.webp" width="100%" alt="Разрыв на графике мощности показывает, когда станция DEMO-01 потеряла связь">
   </picture>
 </a>
 
